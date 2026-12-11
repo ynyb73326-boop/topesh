@@ -501,3 +501,27 @@ body[data-mobile-picker-open] [data-slot="drawer-overlay"] {
     0 12px 32px rgb(0 0 0 / 0.45),
     0 2px 10px rgb(0 0 0 / 0.3) !important;
 }
+
+/*
+ * Tailwind v4 emits opacity colors (bg-primary/10, text-primary/85, ...) as a solid-color
+ * fallback plus a nested `@supports (color-mix(in lab, ...))` upgrade. Older iOS Safari
+ * (16.x) takes the fallback, so "soft" orange chips/buttons paint as SOLID orange while
+ * their text/icons are also orange (invisible). Pin concrete rgb() values for the alpha
+ * utilities we use so every browser renders the same tinted look.
+ */
+.bg-primary\/10 { background-color: rgb(255 51 0 / 0.1); }
+.bg-primary\/15 { background-color: rgb(255 51 0 / 0.15); }
+.bg-primary\/20 { background-color: rgb(255 51 0 / 0.2); }
+.border-primary\/25 { border-color: rgb(255 51 0 / 0.25); }
+.border-primary\/30 { border-color: rgb(255 51 0 / 0.3); }
+.border-primary\/45 { border-color: rgb(255 51 0 / 0.45); }
+.border-primary\/50 { border-color: rgb(255 51 0 / 0.5); }
+.text-primary\/85 { color: rgb(255 51 0 / 0.85); }
+.from-primary\/10 { --tw-gradient-from: rgb(255 51 0 / 0.1); }
+.bg-amber-500\/10 { background-color: rgb(245 158 11 / 0.1); }
+.border-amber-500\/25 { border-color: rgb(245 158 11 / 0.25); }
+.bg-emerald-500\/10 { background-color: rgb(16 185 129 / 0.1); }
+.border-emerald-500\/25 { border-color: rgb(16 185 129 / 0.25); }
+@media (hover: hover) {
+  .hover\:bg-primary\/30:hover { background-color: rgb(255 51 0 / 0.3); }
+}
