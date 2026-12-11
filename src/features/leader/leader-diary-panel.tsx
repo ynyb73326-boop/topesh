@@ -10,8 +10,10 @@ import {
   Loader2,
   MapPin,
   MessageSquareText,
+  Minus,
   PenLine,
   Plus,
+  RotateCcw,
   Users,
   Wrench,
   X,
@@ -34,10 +36,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { panelSurfaceClass, panelSurfaceStyle } from "@/components/shell/panel-surface"
-import {
-  FilterTriggerControl,
-  MobileFilterPicker,
-} from "@/features/manager/mobile-filters/picker-overlay"
+import { MobileFilterPicker } from "@/features/manager/mobile-filters/picker-overlay"
 import { useRepositorySnapshot } from "@/data/browser-store"
 import { activeDomainsFrom, findComponent, findDomain } from "@/data/lookups"
 import { saveLeaderDraft, submitLeaderDiary, useLeaderDiary } from "@/data/browser-store"
@@ -46,6 +45,11 @@ import { addQuantities, parseQuantityInput } from "@/data/quantity"
 import type { DiaryDraft, LeaderDiaryDetail } from "@/data/repository"
 import { DataLoading } from "@/components/shell/data-loading"
 import { LeaderMessage, LeaderStoreError } from "@/features/leader/leader-states"
+import {
+  ComponentIcon,
+  DomainIcon,
+  isDefaultSystemName,
+} from "@/features/leader/system-icons"
 import { he } from "@/i18n/he"
 import { formatDateTime, formatQuantity, formatWorkDate } from "@/lib/format"
 import { cn } from "cn"
@@ -476,20 +480,8 @@ function WorkerFields({
 
   return (
     <>
-      <SectionShell
-        icon={Users}
-        title={he.leader.form.workersTitle}
-        action={
-          <button
-            type="button"
-            className={sectionAddClass}
-            aria-label={he.leader.form.addWorker}
-            onClick={openSheet}
-          >
-            <Plus className="size-3.5" aria-hidden />
-          </button>
-        }
-      >
+      <SectionShell icon={Users} title={he.leader.form.workersTitle}>
+        <SectionAddButton label={he.leader.form.addWorkerButton} onClick={openSheet} />
         {named.length === 0 ? (
           <p className="text-xs text-muted-foreground">{he.leader.form.readOnlyWorkers}</p>
         ) : (
@@ -594,20 +586,11 @@ function ComponentList({
   }
 
   return (
-    <SectionShell
-      icon={Cable}
-      title={he.leader.form.workTitle}
-      action={
-        <button
-          type="button"
-          className={sectionAddClass}
-          aria-label={he.leader.form.addItem}
-          onClick={() => setSheet(true, null)}
-        >
-          <Plus className="size-3.5" aria-hidden />
-        </button>
-      }
-    >
+    <SectionShell icon={Cable} title={he.leader.form.workTitle}>
+      <SectionAddButton
+        label={he.leader.form.addItemsButton}
+        onClick={() => setSheet(true, null)}
+      />
       {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground">{he.leader.form.noComponents}</p>
       ) : (
@@ -682,6 +665,37 @@ function ComponentList({
   )
 }
 
+/** "" / "0" → 0, valid positive amount → number, anything else → null. */
+function parseSheetQuantity(raw: string): number | null {
+  const trimmed = raw.trim().replace(",", ".")
+  if (trimmed === "" || /^0+(\.0{1,2})?$/.test(trimmed)) return 0
+  return parseQuantityInput(trimmed)
+}
+
+function plainQuantity(value: number) {
+  return String(Math.round(value * 100) / 100)
+}
+
+/** Returns the next raw quantity, or null when the +1 would exceed the allowed maximum. */
+function stepQuantity(raw: string, direction: 1 | -1): string | null {
+  const current = parseSheetQuantity(raw)
+  if (current === null) return direction === 1 ? "1" : "0"
+  if (direction === 1) {
+    if (current === 0) return "1"
+    const sum = addQuantities(current, 1)
+    return sum === null ? null : plainQuantity(sum)
+  }
+  if (current <= 1) return "0"
+  return plainQuantity((Math.round(current * 100) - 100) / 100)
+}
+
+function orderDomains<T extends { name: string }>(list: T[]) {
+  // Fire detection first (default); the rest keep their Hebrew alphabetical order.
+  return [...list].sort(
+    (a, b) => Number(isDefaultSystemName(b.name)) - Number(isDefaultSystemName(a.name))
+  )
+}
+
 function ItemSheet({
   open,
   editingId,
@@ -697,51 +711,81 @@ function ItemSheet({
 }) {
   const snapshot = useRepositorySnapshot()
   const db = snapshot.status === "ready" ? snapshot.db : null
-  const domains = db ? activeDomainsFrom(db) : []
+  const domains = db ? orderDomains(activeDomainsFrom(db)) : []
   const editing = items.find((item) => item.id === editingId) ?? null
-  const stored = editing && db ? findComponent(db, editing.componentId) : null
-  const quantityRef = useRef<HTMLInputElement>(null)
-  const [domainId, setDomainId] = useState(() => stored?.domainId ?? domains[0]?.id ?? "")
-  const [componentId, setComponentId] = useState(() => editing?.componentId ?? "")
-  const [rawQuantity, setRawQuantity] = useState(() =>
-    editing ? formatQuantity(editing.quantity) : ""
+  const editingDomainId =
+    editing && db ? (findComponent(db, editing.componentId)?.domainId ?? null) : null
+  const defaultDomainId = domains[0]?.id ?? ""
+
+  const [domainChoice, setDomainChoice] = useState<string | null>(null)
+  const [quantities, setQuantities] = useState<Record<string, string>>(() =>
+    Object.fromEntries(items.map((item) => [item.componentId, plainQuantity(item.quantity)]))
   )
   const [message, setMessage] = useState<"invalid" | "limit" | null>(null)
-  const [domainPickerOpen, setDomainPickerOpen] = useState(false)
-  const [componentPickerOpen, setComponentPickerOpen] = useState(false)
 
+  const domainId =
+    [domainChoice, editingDomainId, defaultDomainId].find(
+      (id) => id && domains.some((item) => item.id === id)
+    ) ?? ""
   const domain = domains.find((item) => item.id === domainId) ?? null
-  const selected = domain?.components.find((item) => item.id === componentId) ?? null
-  const unit = selected?.unit ?? stored?.unit ?? ""
 
-  const commit = () => {
-    const quantity = parseQuantityInput(rawQuantity)
-    const nextComponentId =
-      selected?.id ??
-      (editing && componentId === editing.componentId ? editing.componentId : "")
-    if (!nextComponentId || quantity === null) {
-      setMessage("invalid")
+  const setRaw = (componentId: string, raw: string) => {
+    setQuantities((previous) => ({ ...previous, [componentId]: raw }))
+    setMessage(null)
+  }
+
+  const step = (componentId: string, direction: 1 | -1) => {
+    const next = stepQuantity(quantities[componentId] ?? "0", direction)
+    if (next === null) {
+      setMessage("limit")
       return
     }
-    const others = items.filter((item) => item.id !== editingId)
-    const clash = others.find((item) => item.componentId === nextComponentId)
-    if (clash) {
-      const sum = addQuantities(clash.quantity, quantity)
-      if (sum === null) {
-        setMessage("limit")
+    setRaw(componentId, next)
+  }
+
+  const hasAnySelection = Object.values(quantities).some(
+    (raw) => (parseSheetQuantity(raw) ?? 1) > 0
+  )
+
+  const resetAll = () => {
+    setQuantities((previous) =>
+      Object.fromEntries(Object.keys(previous).map((componentId) => [componentId, "0"]))
+    )
+    setDomainChoice(null)
+    setMessage(null)
+    // Reset is immediate: also clear the items already saved on the diary.
+    if (items.length > 0) onChange([])
+  }
+
+  const commit = () => {
+    const next: DiaryDraft["items"] = []
+    const handled = new Set<string>()
+    for (const item of items) {
+      handled.add(item.componentId)
+      const raw = quantities[item.componentId]
+      const quantity = raw === undefined ? item.quantity : parseSheetQuantity(raw)
+      if (quantity === null) {
+        setMessage("invalid")
         return
       }
-      onChange(others.map((item) => (item.id === clash.id ? { ...item, quantity: sum } : item)))
-      toast.success(he.leader.form.quantityMerged)
-    } else if (editingId) {
-      onChange(
-        items.map((item) =>
-          item.id === editingId ? { ...item, componentId: nextComponentId, quantity } : item
-        )
-      )
-    } else {
-      onChange([...items, { id: crypto.randomUUID(), componentId: nextComponentId, quantity }])
+      if (quantity > 0) next.push({ ...item, quantity })
     }
+    for (const [componentId, raw] of Object.entries(quantities)) {
+      if (handled.has(componentId)) continue
+      const quantity = parseSheetQuantity(raw)
+      if (quantity === null) {
+        setMessage("invalid")
+        return
+      }
+      if (quantity > 0) next.push({ id: crypto.randomUUID(), componentId, quantity })
+    }
+    const unchanged =
+      next.length === items.length &&
+      next.every((item, index) => {
+        const before = items[index]
+        return before && before.id === item.id && before.quantity === item.quantity
+      })
+    if (!unchanged) onChange(next)
     onOpenChange(false)
   }
 
@@ -750,149 +794,161 @@ function ItemSheet({
       open={open}
       title={editing ? he.leader.edit : he.leader.form.addItem}
       onClose={() => onOpenChange(false)}
+      headerAction={
+        <button
+          type="button"
+          disabled={!hasAnySelection}
+          className="pressable inline-flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none disabled:opacity-40"
+          onClick={resetAll}
+        >
+          <RotateCcw className="size-3.5" aria-hidden />
+          {he.leader.form.resetSelections}
+        </button>
+      }
       footer={
-        <div className="shrink-0 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {message ? (
+            <p className="text-sm leading-6 text-muted-foreground" aria-live="polite">
+              {message === "limit" ? he.leader.form.quantityLimit : he.leader.form.quantityInvalid}
+            </p>
+          ) : null}
           <Button type="button" size="touch" className="w-full" onClick={commit}>
             {editing ? he.manager.save : he.leader.form.addComponent}
           </Button>
         </div>
       }
     >
-      <div className="flex flex-col gap-4 px-4 py-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-[11px] font-semibold text-foreground">{he.leader.form.system}</span>
-          <FilterTriggerControl
-            className={fieldClass}
-            label={domain?.name ?? he.leader.form.chooseDomain}
-            muted={!domain}
-            active={Boolean(domainId)}
-            resetLabel={he.manager.dashboard.reset}
-            onOpen={() => setDomainPickerOpen(true)}
-            onReset={() => {
-              setDomainId("")
-              setComponentId("")
-              setMessage(null)
-            }}
-          />
-        </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-[11px] font-semibold text-foreground">
-            {he.leader.form.component}
-          </span>
-          <FilterTriggerControl
-            className={fieldClass}
-            label={
-              selected?.name ??
-              (stored && editing ? stored.name : he.leader.form.chooseComponent)
-            }
-            muted={!selected && !(stored && editing)}
-            active={Boolean(componentId)}
-            resetLabel={he.manager.dashboard.reset}
-            onOpen={() => {
-              if (!domain) {
-                setDomainPickerOpen(true)
-                return
-              }
-              setComponentPickerOpen(true)
-            }}
-            onReset={() => {
-              setComponentId("")
-              setMessage(null)
-            }}
-          />
-        </div>
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span className="text-[11px] font-semibold text-foreground">
-            {he.leader.form.quantity}
-          </span>
-          <span className="flex items-center gap-2">
-            <Input
-              ref={quantityRef}
-              inputMode="decimal"
-              value={rawQuantity}
-              aria-invalid={message === "invalid"}
-              className={cn(fieldClass, "min-w-0 flex-1")}
-              onChange={(event) => {
-                setRawQuantity(event.target.value)
-                setMessage(null)
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return
-                event.preventDefault()
-                commit()
-              }}
-            />
-            <span className="shrink-0 text-sm text-muted-foreground">{unit}</span>
-          </span>
-        </label>
-        {message ? (
-          <p className="text-sm leading-6 text-muted-foreground" aria-live="polite">
-            {message === "limit" ? he.leader.form.quantityLimit : he.leader.form.quantityInvalid}
-          </p>
-        ) : null}
-      </div>
-
-      <MobileFilterPicker
-        open={domainPickerOpen}
-        title={he.leader.form.system}
-        onClose={() => setDomainPickerOpen(false)}
-      >
-        <ul className="px-2 py-2">
-          {domains.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                className={cn(
-                  "pressable flex min-h-12 w-full items-center rounded-md px-3 text-start text-sm",
-                  item.id === domainId && "bg-muted font-medium"
-                )}
-                onClick={() => {
-                  setDomainId(item.id)
-                  setComponentId("")
-                  setMessage(null)
-                  setDomainPickerOpen(false)
-                }}
-              >
-                {item.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </MobileFilterPicker>
-
-      <MobileFilterPicker
-        open={componentPickerOpen}
-        title={he.leader.form.component}
-        onClose={() => setComponentPickerOpen(false)}
-      >
-        <ul className="px-2 py-2">
-          {domain ? (
-            domain.components.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className={cn(
-                    "pressable flex min-h-12 w-full items-center justify-between gap-3 rounded-md px-3 text-start text-sm",
-                    item.id === componentId && "bg-muted font-medium"
-                  )}
-                  onClick={() => {
-                    setComponentId(item.id)
-                    setMessage(null)
-                    setComponentPickerOpen(false)
-                    window.setTimeout(() => quantityRef.current?.focus(), 50)
-                  }}
-                >
-                  <span className="min-w-0 truncate">{item.name}</span>
-                  <span className="shrink-0 text-muted-foreground">{item.unit}</span>
-                </button>
-              </li>
-            ))
+      <div className="flex flex-col gap-5 px-4 py-3">
+        <section className="flex flex-col gap-2.5">
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">
+            {he.leader.form.systemType}
+          </h3>
+          {domains.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{he.manager.empty}</p>
           ) : (
-            <p className="px-3 py-3 text-sm text-muted-foreground">{he.leader.form.chooseDomain}</p>
+            <div
+              className="grid grid-cols-2 gap-3"
+              role="radiogroup"
+              aria-label={he.leader.form.systemType}
+            >
+              {domains.map((item) => {
+                const selected = item.id === domainId
+                const picked = item.components.filter(
+                  (component) => (parseSheetQuantity(quantities[component.id] ?? "") ?? 0) > 0
+                ).length
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={cn(
+                      "pressable relative flex min-h-24 touch-manipulation flex-col items-center justify-center gap-2 rounded-xl border px-3 py-3 text-center text-base font-semibold leading-5",
+                      selected
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-card text-foreground"
+                    )}
+                    onClick={() => setDomainChoice(item.id)}
+                  >
+                    <DomainIcon name={item.name} className="size-7" aria-hidden />
+                    <span className="min-w-0 max-w-full break-words">{item.name}</span>
+                    {picked > 0 ? (
+                      <span className="absolute end-2 top-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-white">
+                        {picked}
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
           )}
-        </ul>
-      </MobileFilterPicker>
+        </section>
+
+        <section className="flex flex-col gap-2.5">
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">
+            {he.leader.form.componentsLabel}
+          </h3>
+          {domain && domain.components.length > 0 ? (
+            <ul className="flex flex-col gap-2.5">
+              {domain.components.map((component) => (
+                <ComponentQuantityRow
+                  key={component.id}
+                  name={component.name}
+                  unit={component.unit}
+                  raw={quantities[component.id] ?? "0"}
+                  onRawChange={(raw) => setRaw(component.id, raw)}
+                  onStep={(direction) => step(component.id, direction)}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {domain ? he.leader.form.noComponentsInSystem : he.leader.form.chooseDomain}
+            </p>
+          )}
+        </section>
+      </div>
     </MobileFilterPicker>
+  )
+}
+
+function ComponentQuantityRow({
+  name,
+  unit,
+  raw,
+  onRawChange,
+  onStep,
+}: {
+  name: string
+  unit: string
+  raw: string
+  onRawChange: (raw: string) => void
+  onStep: (direction: 1 | -1) => void
+}) {
+  const quantity = parseSheetQuantity(raw)
+  const active = (quantity ?? 0) > 0
+  return (
+    <li
+      className={cn(
+        "flex items-center gap-3 rounded-xl border bg-card px-3 py-2.5",
+        active ? "border-primary/50" : "border-border"
+      )}
+    >
+      <ComponentIcon name={name} className="size-5 shrink-0 text-primary" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-base font-semibold leading-5">{name}</p>
+        {unit ? <p className="text-xs text-muted-foreground">{unit}</p> : null}
+      </div>
+      <button
+        type="button"
+        className="pressable inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-xl bg-primary text-white outline-none [&_svg]:stroke-white [&_svg]:text-white"
+        aria-label={`${he.leader.form.increase}: ${name}`}
+        onClick={() => onStep(1)}
+      >
+        <Plus className="size-5" aria-hidden />
+      </button>
+      <input
+        inputMode="decimal"
+        value={raw === "" ? "0" : raw}
+        aria-label={name}
+        aria-invalid={quantity === null}
+        className={cn(
+          "h-11 w-14 min-w-0 shrink-0 rounded-md bg-transparent text-center text-xl font-semibold tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          quantity === null && "text-destructive"
+        )}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => onRawChange(event.target.value.replace(/[^\d.,]/g, "").slice(0, 7))}
+      />
+      <button
+        type="button"
+        disabled={!active}
+        className="pressable inline-flex size-10 shrink-0 touch-manipulation items-center justify-center rounded-full border border-border text-muted-foreground outline-none disabled:opacity-40"
+        aria-label={`${he.leader.form.decrease}: ${name}`}
+        onClick={() => onStep(-1)}
+      >
+        <Minus className="size-4" aria-hidden />
+      </button>
+    </li>
   )
 }
 
@@ -994,22 +1050,11 @@ function SignatureSection({
 
   return (
     <>
-      <SectionShell
-        icon={PenLine}
-        title={he.leader.form.signatureTitle}
-        action={
-          <button
-            type="button"
-            className={sectionAddClass}
-            aria-label={
-              hasSignature ? he.leader.form.signatureEdit : he.leader.form.signatureAdd
-            }
-            onClick={openSheet}
-          >
-            <Plus className="size-3.5" aria-hidden />
-          </button>
-        }
-      >
+      <SectionShell icon={PenLine} title={he.leader.form.signatureTitle}>
+        <SectionAddButton
+          label={hasSignature ? he.leader.form.signatureEdit : he.leader.form.signatureAdd}
+          onClick={openSheet}
+        />
         <SignaturePreview
           name={name}
           signatureDataUrl={signatureDataUrl}
@@ -1474,8 +1519,19 @@ function SectionDivider() {
   return <div className="mx-8 my-1 h-px bg-border/40" aria-hidden />
 }
 
-const sectionAddClass =
-  "pressable inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-white outline-none [&_svg]:text-white [&_svg]:stroke-white"
+/** Wide, softened-orange "add data" button shown under a section title. */
+function SectionAddButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="pressable mb-2.5 flex h-11 w-full touch-manipulation items-center justify-center gap-2 rounded-lg border border-dashed border-primary/45 bg-primary/10 text-sm font-semibold text-primary/85 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      onClick={onClick}
+    >
+      <Plus className="size-4" aria-hidden />
+      {label}
+    </button>
+  )
+}
 
 function FieldLead({ icon: Icon }: { icon: LucideIcon }) {
   return (

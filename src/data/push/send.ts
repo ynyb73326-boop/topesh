@@ -86,6 +86,21 @@ export async function notifyTeamLeaderNewDiary(input: {
   })
 }
 
+/** One push for a multi-day batch instead of one per diary. */
+export async function notifyTeamLeaderNewDiaries(input: {
+  teamLeaderId: string
+  managerName: string
+  count: number
+}) {
+  if (input.count <= 1) return notifyTeamLeaderNewDiary(input)
+  const name = input.managerName.trim() || "מנהל"
+  return sendPushToProfiles([input.teamLeaderId], {
+    title: "יומני עבודה חדשים",
+    body: `הופקו עבורך ${input.count} יומני עבודה חדשים ע"י ${name}`,
+    url: "/leader",
+  })
+}
+
 export async function notifyManagersDiarySubmitted(input: {
   teamLeaderName: string
   customerName: string

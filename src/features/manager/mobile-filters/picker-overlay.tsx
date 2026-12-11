@@ -22,6 +22,7 @@ export function MobileFilterPicker({
   onClose,
   children,
   footer,
+  headerAction,
   showClose = true,
 }: {
   open: boolean
@@ -29,6 +30,8 @@ export function MobileFilterPicker({
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** Rendered in the header next to the close button. */
+  headerAction?: ReactNode
   showClose?: boolean
 }) {
   const mounted = useIsClient()
@@ -96,6 +99,7 @@ export function MobileFilterPicker({
       >
         <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
           <h2 className="min-w-0 flex-1 text-start font-heading text-base font-medium">{title}</h2>
+          {headerAction}
           {showClose ? (
             <button
               type="button"

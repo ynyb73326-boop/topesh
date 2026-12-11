@@ -106,15 +106,27 @@ export function HebrewDatePicker({
   )
 }
 
+export type CalendarDayState = "selected" | "range" | "removed" | "outside"
+
 export function HebrewCalendar({
   value,
   onSelect,
+  dayState,
+  initialMonth,
 }: {
   value: string
   onSelect: (value: string) => void
+  /** Custom per-day styling (used by multi-day pickers). "outside" days are not clickable. */
+  dayState?: (iso: string) => CalendarDayState | undefined
+  /** ISO date whose month should be shown first. */
+  initialMonth?: string
 }) {
   const selected = parseIsoDate(value)
-  const initial = selected ?? parseIsoDate(jerusalemToday()) ?? new Date()
+  const initial =
+    (initialMonth ? parseIsoDate(initialMonth) : null) ??
+    selected ??
+    parseIsoDate(jerusalemToday()) ??
+    new Date()
   const [cursor, setCursor] = useState(() => new Date(initial.getFullYear(), initial.getMonth(), 1))
   const year = cursor.getFullYear()
   const month = cursor.getMonth()
@@ -155,14 +167,20 @@ export function HebrewCalendar({
         {cells.map((day, index) => {
           if (!day) return <span key={`empty-${index}`} />
           const iso = toIsoDate(new Date(year, month, day))
-          const active = value === iso
+          const state = dayState?.(iso)
+          const active = dayState ? state === "selected" : value === iso
           return (
             <button
               key={iso}
               type="button"
+              disabled={state === "outside"}
               className={cn(
                 "inline-flex size-8 items-center justify-center rounded-full text-sm tabular-nums hover:bg-muted",
-                active && "bg-primary text-primary-foreground hover:bg-primary"
+                active && "bg-primary text-primary-foreground hover:bg-primary",
+                state === "range" && "bg-primary/20 text-foreground hover:bg-primary/30",
+                state === "removed" &&
+                  "text-muted-foreground/60 line-through decoration-2 hover:bg-muted",
+                state === "outside" && "pointer-events-none text-muted-foreground/35"
               )}
               onClick={() => onSelect(iso)}
             >

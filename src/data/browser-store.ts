@@ -21,6 +21,7 @@ import {
   deleteSiteAction,
   deleteTechnicianAction,
   deleteUserAction,
+  createDiariesForDatesAction,
   duplicateDiaryAction,
   editDiaryAction,
   fetchAppSnapshotAction,
@@ -227,6 +228,13 @@ export function useManagerDb():
 
 export async function createManagerDiary(input: DiaryAssignmentInput) {
   return afterMutate(await createDiaryAction(input))
+}
+
+export async function createManagerDiariesForDates(
+  input: DiaryAssignmentInput,
+  workDates: string[]
+) {
+  return afterMutate(await createDiariesForDatesAction(input, workDates))
 }
 
 export async function updateManagerDiary(diaryId: string, input: DiaryAssignmentInput) {

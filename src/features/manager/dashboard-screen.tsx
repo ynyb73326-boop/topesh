@@ -54,6 +54,7 @@ import {
   FilterTriggerControl,
   MobileFilterPicker,
 } from "@/features/manager/mobile-filters/picker-overlay"
+import { filterLabeledOptions, OptionSearchField } from "@/features/manager/mobile-filters/option-search"
 import { he } from "@/i18n/he"
 import { withSavingToast } from "@/lib/saving-toast"
 import {
@@ -397,6 +398,7 @@ export function DashboardScreen() {
                 title={he.manager.dashboard.columns.company}
                 values={companyIds}
                 options={options.companies}
+                searchable
                 onValuesChange={(next) => patchFilters({ companyIds: next })}
               />
             </FilterField>
@@ -405,6 +407,7 @@ export function DashboardScreen() {
                 title={he.manager.dashboard.columns.customer}
                 values={customerIds}
                 options={options.customers}
+                searchable
                 onValuesChange={(next) => patchFilters({ customerIds: next })}
               />
             </FilterField>
@@ -545,6 +548,7 @@ export function DashboardScreen() {
                   title={he.manager.dashboard.columns.company}
                   values={draftFilters.companyIds}
                   options={draftOptions.companies}
+                  searchable
                   onValuesChange={(companyIds) => patchDraft({ companyIds })}
                 />
               </FilterField>
@@ -553,6 +557,7 @@ export function DashboardScreen() {
                   title={he.manager.dashboard.columns.customer}
                   values={draftFilters.customerIds}
                   options={draftOptions.customers}
+                  searchable
                   onValuesChange={(customerIds) => patchDraft({ customerIds })}
                 />
               </FilterField>
@@ -829,17 +834,21 @@ function MultiFilterSelect({
   title,
   values,
   options,
+  searchable = false,
   onValuesChange,
 }: {
   title: string
   values: string[]
   options: Array<{ value: string; label: string }>
+  searchable?: boolean
   onValuesChange: (values: string[]) => void
 }) {
   const desktop = useDesktop()
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
   const selectedLabels = options.filter((option) => values.includes(option.value)).map((option) => option.label)
   const hasSelection = values.length > 0
+  const visibleOptions = searchable ? filterLabeledOptions(options, query) : options
   const summary =
     selectedLabels.length === 0
       ? he.manager.all
@@ -852,10 +861,46 @@ function MultiFilterSelect({
     else onValuesChange(values.filter((item) => item !== value))
   }
 
+  const setMenuOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) setQuery("")
+  }
+
   const triggerClass = cn(
     filterControlClass,
     "relative flex cursor-pointer items-center pe-9 ps-4 text-start"
   )
+  const list =
+    options.length === 0 || visibleOptions.length === 0 ? (
+      <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+        {he.manager.reports.emptyOptions}
+      </p>
+    ) : (
+      <ul className="flex flex-col">
+        {visibleOptions.map((option) => {
+          const checked = values.includes(option.value)
+          return (
+            <li key={option.value} className="border-b border-border/60 last:border-b-0">
+              <div className="flex items-center gap-3 px-3 py-3.5">
+                <button
+                  type="button"
+                  className="pressable min-w-0 flex-1 text-start text-sm font-medium"
+                  onClick={() => toggle(option.value, !checked)}
+                >
+                  <span className="truncate">{option.label}</span>
+                </button>
+                <RowCheckbox
+                  checked={checked}
+                  round
+                  ariaLabel={option.label}
+                  onChange={(next) => toggle(option.value, next)}
+                />
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    )
 
   if (!desktop) {
     return (
@@ -865,84 +910,70 @@ function MultiFilterSelect({
           label={summary}
           active={hasSelection}
           resetLabel={he.manager.dashboard.reset}
-          onOpen={() => setOpen(true)}
+          onOpen={() => setMenuOpen(true)}
           onReset={() => onValuesChange([])}
         />
         <MobileFilterPicker
           open={open}
           title={title}
-          onClose={() => setOpen(false)}
+          onClose={() => setMenuOpen(false)}
           footer={
             <div className="border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <Button
                 type="button"
                 className="h-[calc(2.25rem*1.1*1.1)] w-full"
-                onClick={() => setOpen(false)}
+                onClick={() => setMenuOpen(false)}
               >
                 {he.close}
               </Button>
             </div>
           }
         >
-          <div className="px-2 pb-2">
-            {options.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {he.manager.reports.emptyOptions}
-              </p>
-            ) : (
-              <ul className="flex flex-col">
-                {options.map((option) => {
-                  const checked = values.includes(option.value)
-                  return (
-                    <li key={option.value} className="border-b border-border/60 last:border-b-0">
-                      <div className="flex items-center gap-3 px-3 py-3.5">
-                        <button
-                          type="button"
-                          className="pressable min-w-0 flex-1 text-start text-sm font-medium"
-                          onClick={() => toggle(option.value, !checked)}
-                        >
-                          <span className="truncate">{option.label}</span>
-                        </button>
-                        <RowCheckbox
-                          checked={checked}
-                          round
-                          ariaLabel={option.label}
-                          onChange={(next) => toggle(option.value, next)}
-                        />
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </div>
+          {searchable ? (
+            <OptionSearchField value={query} onChange={setQuery} autoFocus />
+          ) : null}
+          <div className="px-2 pb-2">{list}</div>
         </MobileFilterPicker>
       </>
     )
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger className={triggerClass}>
         <span className="min-w-0 flex-1 truncate">{summary}</span>
         <ChevronDown className="absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={6} className="max-h-52 min-w-48 rounded-md p-1.5">
-        {options.length === 0 ? (
-          <div className="px-3 py-2 text-sm text-muted-foreground">{he.manager.reports.emptyOptions}</div>
-        ) : (
-          options.map((option) => (
-            <DropdownMenuCheckboxItem
-              key={option.value}
-              checked={values.includes(option.value)}
-              className="rounded-md px-3 py-2"
-              onSelect={(event) => event.preventDefault()}
-              onCheckedChange={(checked) => toggle(option.value, checked === true)}
-            >
-              <span className="truncate">{option.label}</span>
-            </DropdownMenuCheckboxItem>
-          ))
-        )}
+      <DropdownMenuContent
+        align="start"
+        sideOffset={6}
+        className={cn("min-w-48 rounded-md", searchable ? "max-h-80 overflow-hidden p-0" : "max-h-52 p-1.5")}
+      >
+        {searchable ? (
+          <OptionSearchField
+            value={query}
+            onChange={setQuery}
+            autoFocus
+            className="bg-popover px-1.5 pb-1.5 pt-1.5 dark:bg-[#1c1c21]"
+          />
+        ) : null}
+        <div className={cn(searchable ? "max-h-52 overflow-y-auto p-1.5" : null)}>
+          {options.length === 0 || visibleOptions.length === 0 ? (
+            <div className="px-3 py-2 text-sm text-muted-foreground">{he.manager.reports.emptyOptions}</div>
+          ) : (
+            visibleOptions.map((option) => (
+              <DropdownMenuCheckboxItem
+                key={option.value}
+                checked={values.includes(option.value)}
+                className="rounded-md px-3 py-2"
+                onSelect={(event) => event.preventDefault()}
+                onCheckedChange={(checked) => toggle(option.value, checked === true)}
+              >
+                <span className="truncate">{option.label}</span>
+              </DropdownMenuCheckboxItem>
+            ))
+          )}
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   )

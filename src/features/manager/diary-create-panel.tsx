@@ -4,6 +4,7 @@ import { useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import {
   Building2,
   CalendarDays,
+  CalendarRange,
   ChevronDown,
   FileText,
   FolderKanban,
@@ -35,16 +36,18 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { DateRangeFlow } from "@/components/date-range-flow"
 import { HebrewDatePicker } from "@/components/hebrew-date-picker"
 import { PanelNoticeBanner, PanelNoticeProvider, usePanelNotice } from "@/components/panel-notice"
 import { panelSurfaceClass, panelSurfaceStyle } from "@/components/shell/panel-surface"
 import { MobileFilterPicker } from "@/features/manager/mobile-filters/picker-overlay"
+import { filterLabeledOptions, OptionSearchField } from "@/features/manager/mobile-filters/option-search"
 import { toast } from "sonner"
-import { createManagerDiary } from "@/data/browser-store"
+import { createManagerDiariesForDates, createManagerDiary } from "@/data/browser-store"
 import { withSavingToast } from "@/lib/saving-toast"
 import type { MockDb } from "@/data/seed"
 import { he } from "@/i18n/he"
-import { jerusalemToday } from "@/lib/format"
+import { formatWorkDateNumeric, jerusalemToday } from "@/lib/format"
 import { sortSelectOptions } from "@/lib/sort"
 import { cn } from "cn"
 
@@ -147,11 +150,15 @@ function CreateForm({
   const [workOrder, setWorkOrder] = useState("")
   const [showMissing, setShowMissing] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [rangeDates, setRangeDates] = useState<string[] | null>(null)
+  const [rangeOpen, setRangeOpen] = useState(false)
   const lockLeader = Boolean(fixedTeamLeaderId)
+
+  const effectiveWorkDate = rangeDates?.[0] ?? workDate
 
   const missing = createMissingFields({
     leaderId,
-    workDate,
+    workDate: effectiveWorkDate,
     companyId,
     customerId,
     siteId,
@@ -165,7 +172,7 @@ function CreateForm({
     if (creating) return
     const currentMissing = createMissingFields({
       leaderId,
-      workDate,
+      workDate: effectiveWorkDate,
       companyId,
       customerId,
       siteId,
@@ -180,22 +187,28 @@ function CreateForm({
     }
     setCreating(true)
     try {
+      const assignment = {
+        teamLeaderId: leaderId,
+        workDate: effectiveWorkDate,
+        companyId,
+        customerId,
+        siteId,
+        subSiteName,
+        projectName,
+        workOrderNumber: workOrder,
+        accompanyingTechnicianId: technicianId || null,
+      }
+      const batchDates = rangeDates && rangeDates.length > 0 ? rangeDates : null
       const result = await withSavingToast(
-        () =>
-          createManagerDiary({
-            teamLeaderId: leaderId,
-            workDate,
-            companyId,
-            customerId,
-            siteId,
-            subSiteName,
-            projectName,
-            workOrderNumber: workOrder,
-            accompanyingTechnicianId: technicianId || null,
-          }),
+        async () =>
+          batchDates
+            ? createManagerDiariesForDates(assignment, batchDates)
+            : createManagerDiary(assignment),
         {
           loading: he.feedback.creating,
-          success: he.manager.created,
+          success: batchDates
+            ? `${batchDates.length} ${he.manager.dateRange.createdCount}`
+            : he.manager.created,
           error: false,
         }
       )
@@ -214,6 +227,7 @@ function CreateForm({
       setSubSiteName("")
       setProjectName("")
       setWorkDate(jerusalemToday())
+      setRangeDates(null)
       if (onCreated) {
         onCreated()
         return
@@ -262,19 +276,54 @@ function CreateForm({
               onValueChange={setTechnicianId}
             />
           </EditorField>
-          <EditorField icon={CalendarDays} label={he.manager.diaries.date} missing={highlighted.has("workDate")}>
-            <HebrewDatePicker
-              value={workDate}
-              placeholder={he.manager.dashboard.pickDate}
-              triggerClassName={cn(editorInputClass, highlighted.has("workDate") && "border-red-300")}
-              onValueChange={setWorkDate}
+          <div className="flex flex-col gap-2">
+            <EditorField icon={CalendarDays} label={he.manager.diaries.date} missing={highlighted.has("workDate")}>
+              {rangeDates ? (
+                <div className={cn(editorInputClass, "flex items-center gap-2")}>
+                  <span className="min-w-0 flex-1 truncate text-right">
+                    {formatRangeSummary(rangeDates)}
+                  </span>
+                  <button
+                    type="button"
+                    className="pressable shrink-0 text-xs font-medium text-muted-foreground"
+                    onClick={() => setRangeDates(null)}
+                  >
+                    {he.manager.dateRange.clear}
+                  </button>
+                </div>
+              ) : (
+                <HebrewDatePicker
+                  value={workDate}
+                  placeholder={he.manager.dashboard.pickDate}
+                  triggerClassName={cn(editorInputClass, highlighted.has("workDate") && "border-red-300")}
+                  onValueChange={setWorkDate}
+                />
+              )}
+            </EditorField>
+            <button
+              type="button"
+              className="pressable flex h-10 w-full touch-manipulation items-center justify-center gap-2 rounded-md border border-dashed border-primary/45 bg-primary/10 text-sm font-semibold text-primary/85 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              onClick={() => setRangeOpen(true)}
+            >
+              <CalendarRange className="size-4" aria-hidden />
+              {rangeDates ? he.manager.dateRange.edit : he.manager.dateRange.button}
+            </button>
+            <DateRangeFlow
+              key={rangeOpen ? "open" : "closed"}
+              open={rangeOpen}
+              onOpenChange={setRangeOpen}
+              onConfirm={(dates) => {
+                setRangeDates(dates)
+                setRangeOpen(false)
+              }}
             />
-          </EditorField>
+          </div>
           <EditorField icon={Building2} label={he.manager.diaries.company} missing={highlighted.has("company")}>
             <CreateSelect
               value={companyId}
               placeholder={he.manager.select}
               missing={highlighted.has("company")}
+              searchable
               options={sortSelectOptions(companies.map((company) => ({ value: company.id, label: company.name })))}
               onValueChange={setCompanyId}
             />
@@ -284,6 +333,7 @@ function CreateForm({
               value={customerId}
               placeholder={he.manager.select}
               missing={highlighted.has("customer")}
+              searchable
               options={sortSelectOptions(customers.map((customer) => ({ value: customer.id, label: customer.name })))}
               onValueChange={setCustomerId}
             />
@@ -337,6 +387,18 @@ function CreateForm({
       </div>
     </>
   )
+}
+
+function formatRangeSummary(dates: string[]) {
+  const first = dates[0] ?? ""
+  const last = dates[dates.length - 1] ?? first
+  const copy = he.manager.dateRange
+  const count = `${dates.length} ${dates.length === 1 ? copy.day : copy.days}`
+  if (dates.length === 1) return `${count} · ${formatWorkDateNumeric(first)}`
+  const sameYear = first.slice(0, 4) === last.slice(0, 4)
+  const short = (iso: string) =>
+    sameYear ? formatWorkDateNumeric(iso).slice(0, 5) : formatWorkDateNumeric(iso)
+  return `${count} · ${short(first)} – ${short(last)}${sameYear ? ` ${first.slice(0, 4)}` : ""}`
 }
 
 function createMissingFields(values: {
@@ -397,17 +459,25 @@ function CreateSelect({
   options,
   placeholder,
   missing,
+  searchable = false,
   onValueChange,
 }: {
   value: string
   options: Array<{ value: string; label: string }>
   placeholder: string
   missing?: boolean
+  searchable?: boolean
   onValueChange: (value: string) => void
 }) {
   const desktop = useDesktop()
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
   const selected = options.find((option) => option.value === value)?.label ?? placeholder
+  const visibleOptions = searchable ? filterLabeledOptions(options, query) : options
+  const setMenuOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) setQuery("")
+  }
   const trigger = (
     <button
       type="button"
@@ -417,7 +487,7 @@ function CreateSelect({
         missing && "border-red-300"
       )}
       onClick={() => {
-        if (!desktop) setOpen(true)
+        if (!desktop) setMenuOpen(true)
       }}
     >
       <span className={cn("min-w-0 flex-1 truncate text-right", !value && "text-muted-foreground")}>
@@ -431,30 +501,39 @@ function CreateSelect({
     return (
       <>
         {trigger}
-        <MobileFilterPicker open={open} title={placeholder} onClose={() => setOpen(false)}>
+        <MobileFilterPicker open={open} title={placeholder} onClose={() => setMenuOpen(false)}>
+          {searchable ? (
+            <OptionSearchField value={query} onChange={setQuery} autoFocus />
+          ) : null}
           <div className="px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            <ul className="flex flex-col">
-              {options.map((option) => {
-                const active = option.value === value
-                return (
-                  <li key={option.value} className="border-b border-border/60 last:border-b-0">
-                    <button
-                      type="button"
-                      className={cn(
-                        "pressable flex w-full items-center px-3 py-3.5 text-start text-sm font-medium",
-                        active && "text-primary"
-                      )}
-                      onClick={() => {
-                        onValueChange(option.value)
-                        setOpen(false)
-                      }}
-                    >
-                      <span className="truncate">{option.label}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+            {visibleOptions.length === 0 ? (
+              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                {he.manager.empty}
+              </p>
+            ) : (
+              <ul className="flex flex-col">
+                {visibleOptions.map((option) => {
+                  const active = option.value === value
+                  return (
+                    <li key={option.value || option.label} className="border-b border-border/60 last:border-b-0">
+                      <button
+                        type="button"
+                        className={cn(
+                          "pressable flex w-full items-center px-3 py-3.5 text-start text-sm font-medium",
+                          active && "text-primary"
+                        )}
+                        onClick={() => {
+                          onValueChange(option.value)
+                          setMenuOpen(false)
+                        }}
+                      >
+                        <span className="truncate">{option.label}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </div>
         </MobileFilterPicker>
       </>
@@ -462,7 +541,7 @@ function CreateSelect({
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger
         className={cn(
           editorInputClass,
@@ -478,15 +557,36 @@ function CreateSelect({
       <DropdownMenuContent
         align="start"
         sideOffset={6}
-        className="max-h-52 min-w-(--anchor-width) rounded-md p-1.5"
+        className={cn(
+          "min-w-(--anchor-width) rounded-md",
+          searchable ? "max-h-80 overflow-hidden p-0" : "max-h-52 p-1.5"
+        )}
       >
-        <DropdownMenuRadioGroup value={value} onValueChange={onValueChange}>
-          {options.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value} className="rounded-md px-3 py-2">
-              <span className="truncate">{option.label}</span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
+        {searchable ? (
+          <OptionSearchField
+            value={query}
+            onChange={setQuery}
+            autoFocus
+            className="bg-popover px-1.5 pb-1.5 pt-1.5 dark:bg-[#1c1c21]"
+          />
+        ) : null}
+        <div className={cn(searchable ? "max-h-52 overflow-y-auto p-1.5" : null)}>
+          {visibleOptions.length === 0 ? (
+            <div className="px-3 py-2 text-sm text-muted-foreground">{he.manager.empty}</div>
+          ) : (
+            <DropdownMenuRadioGroup value={value} onValueChange={onValueChange}>
+              {visibleOptions.map((option) => (
+                <DropdownMenuRadioItem
+                  key={option.value || option.label}
+                  value={option.value}
+                  className="rounded-md px-3 py-2"
+                >
+                  <span className="truncate">{option.label}</span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          )}
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   )

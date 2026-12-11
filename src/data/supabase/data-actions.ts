@@ -17,6 +17,7 @@ import type { DiaryDraft } from "@/data/repository"
 import { diaryReadyToSubmit, getManagerDiary } from "@/data/manager"
 import {
   notifyManagersDiarySubmitted,
+  notifyTeamLeaderNewDiaries,
   notifyTeamLeaderNewDiary,
 } from "@/data/push/send"
 
@@ -102,6 +103,52 @@ export async function createDiaryAction(
       })
     )
     return { ok: true, id }
+  } catch {
+    return { ok: false }
+  }
+}
+
+const MAX_BATCH_DIARY_DAYS = 62
+
+/** Creates one pending diary per work date (same assignment details for every day). */
+export async function createDiariesForDatesAction(
+  input: DiaryAssignmentInput,
+  workDates: string[]
+): Promise<MutateResult & { count?: number }> {
+  try {
+    const { user } = await requireManager()
+    const dates = [...new Set(workDates.map((date) => date.trim()))]
+      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+      .sort()
+    if (dates.length === 0 || dates.length > MAX_BATCH_DIARY_DAYS) {
+      return { ok: false, reason: "invalid-dates" }
+    }
+    const admin = createServiceSupabaseClient()
+    const rows = dates.map((workDate) => ({
+      id: randomUUID(),
+      team_leader_id: input.teamLeaderId,
+      work_date: workDate,
+      company_id: input.companyId,
+      customer_id: input.customerId,
+      site_id: input.siteId,
+      sub_site_name: input.subSiteName.trim(),
+      project_name: input.projectName.trim(),
+      work_order_number: input.workOrderNumber.trim(),
+      accompanying_technician_id: input.accompanyingTechnicianId,
+      status: "pending" as const,
+      notes: "",
+      signature_capture_only: false,
+    }))
+    const { error } = await admin.from("work_diaries").insert(rows)
+    if (error) return { ok: false, reason: error.message }
+    fireAndForget(
+      notifyTeamLeaderNewDiaries({
+        teamLeaderId: input.teamLeaderId,
+        managerName: user.fullName,
+        count: rows.length,
+      })
+    )
+    return { ok: true, id: rows[0]?.id, count: rows.length }
   } catch {
     return { ok: false }
   }
