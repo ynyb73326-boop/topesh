@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react"
 import { MotionConfig } from "motion/react"
+import { KeyboardInsetSync } from "@/components/keyboard-inset-sync"
 import { DirectionProvider } from "@/components/ui/direction"
 import { Toaster } from "@/components/ui/sonner"
 import { NavigationDirection } from "@/components/motion/navigation-direction"
@@ -22,6 +23,7 @@ export function Providers({ children }: { children: ReactNode }) {
             <DevServiceWorkerCleanup />
             <RegisterServiceWorker />
             <LiveDataSync />
+            <KeyboardInsetSync />
             <NavigationDirection />
             {children}
             <PushPromptBanner />

@@ -89,9 +89,10 @@ export function MobileFilterPicker({
       />
       <div
         className={cn(
-          "relative z-10 flex max-h-[85vh] flex-col overflow-hidden rounded-t-2xl border-t border-border bg-card text-card-foreground shadow-lg duration-200 ease-out dark:bg-[#16161a]",
+          // Sits above the on-screen keyboard (see KeyboardInsetSync) and never taller than the space left.
+          "relative z-10 mb-[var(--keyboard-inset,0px)] flex max-h-[min(85vh,calc(100dvh-var(--keyboard-inset,0px)-0.75rem))] flex-col overflow-hidden rounded-t-2xl border-t border-border bg-card text-card-foreground shadow-lg duration-200 ease-out dark:bg-[#16161a]",
           "pointer-events-auto touch-manipulation",
-          "motion-safe:transition-[transform,opacity]",
+          "motion-safe:transition-[transform,opacity,margin-bottom]",
           visible
             ? "translate-y-0 opacity-100"
             : "translate-y-full opacity-0"
