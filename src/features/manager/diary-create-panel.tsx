@@ -343,6 +343,7 @@ function CreateForm({
               value={siteId}
               placeholder={he.manager.select}
               missing={highlighted.has("site")}
+              searchable
               options={sortSelectOptions(sites.map((site) => ({ value: site.id, label: site.name })))}
               onValueChange={setSiteId}
             />

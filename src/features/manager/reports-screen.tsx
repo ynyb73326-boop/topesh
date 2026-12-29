@@ -967,6 +967,7 @@ function FilterPanel({
             title={he.manager.reports.site}
             values={filters.siteIds}
             options={options.sites}
+            searchable
             onValuesChange={(siteIds) => onPatch({ siteIds })}
           />
         </FilterField>

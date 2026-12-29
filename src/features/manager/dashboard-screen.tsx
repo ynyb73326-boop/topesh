@@ -416,6 +416,7 @@ export function DashboardScreen() {
                 title={he.manager.dashboard.columns.site}
                 values={siteIds}
                 options={options.sites}
+                searchable
                 onValuesChange={(next) => patchFilters({ siteIds: next })}
               />
             </FilterField>
@@ -566,6 +567,7 @@ export function DashboardScreen() {
                   title={he.manager.dashboard.columns.site}
                   values={draftFilters.siteIds}
                   options={draftOptions.sites}
+                  searchable
                   onValuesChange={(siteIds) => patchDraft({ siteIds })}
                 />
               </FilterField>
